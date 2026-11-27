@@ -3,10 +3,11 @@
 // is a baked 3D model (see plane-model.js) drawn through the same
 // pipeline in chase view, or a dashboard in cockpit view.
 
-import { CONFIG, PALETTE, clamp, lerp } from './config.js';
+import { CONFIG, COMBAT, PALETTE, clamp, lerp } from './config.js';
 import { buildTerrainMesh, runwayPolys, ringFrame, ringRadius, terrainHeight } from './world.js';
 import { mulberry32 } from './random.js';
 import { PLANE_PALETTE, PLANE_VERTS, PLANE_FACES, PROP_VERTS, PROP_FACES, PROP_HUB, PROP_RADIUS } from './plane-model.js';
+import { ENEMY_PALETTE } from './combat.js';
 
 const FOV = 68; // degrees
 const SUN = norm3(0.45, 0.75, 0.35);
@@ -400,7 +401,8 @@ function rotZ(a) {
   return [c, -s, 0, s, c, 0, 0, 0, 1];
 }
 
-function drawPlaneModel(ctx, cam, plane, time) {
+function drawPlaneModel(ctx, cam, plane, time, palette) {
+  const pal = palette || PLANE_PALETTE;
   // the model's origin (floats' keel) sits 1.6 m below the plane's
   // reference point, so the floats touch the ground when onGround
   const ox = plane.x;
@@ -408,10 +410,10 @@ function drawPlaneModel(ctx, cam, plane, time) {
   const oz = plane.z;
   // yaw: model nose +Z must point along the flight forward vector
   // (sin h, 0, -cos h); pitch: nose up for positive pitch; roll: positive
-  // roll banks left (left wing +X goes down)
+  // roll banks right (left wing +X goes up, right wing down)
   const R = mat3Mul(
     rotY(Math.PI - plane.heading),
-    mat3Mul(rotX(-plane.pitch), rotZ(-plane.roll)),
+    mat3Mul(rotX(-plane.pitch), rotZ(plane.roll)),
   );
   const spin = plane.throttle > 0.05 ? 8 + plane.throttle * 30 : 0.6;
   const th = time * spin;
@@ -423,7 +425,7 @@ function drawPlaneModel(ctx, cam, plane, time) {
   const items = [];
   const drawGroup = (verts, faces, isProp) => {
     for (const g of faces) {
-      const baseCol = PLANE_PALETTE[g.c];
+      const baseCol = pal[g.c];
       const f = g.f;
       for (let i = 0; i < f.length; i += 3) {
         const w = [];
@@ -445,11 +447,11 @@ function drawPlaneModel(ctx, cam, plane, time) {
           const r = mat3Vec(R, x, y, z);
           w.push([ox + r[0], oy + r[1], oz + r[2]]);
         }
-        // livery: the outboard wing panels are red, the rest of the white
-        // skin stays white (red wings + white fuselage + red belly stripe)
+        // livery: the outboard wing panels take the palette's accent
+        // colour (red on the player, dark olive on a raider)
         let col = baseCol;
         if (!isProp && g.c === 0 && Math.abs(mx / 3) > 0.8 && my / 3 > 2.95) {
-          col = PLANE_PALETTE[1];
+          col = pal[1];
         }
         // face normal, world space (sun shading + backface culling)
         const e1 = [w[1][0] - w[0][0], w[1][1] - w[0][1], w[1][2] - w[0][2]];
@@ -499,11 +501,182 @@ function drawPlaneModel(ctx, cam, plane, time) {
   }
 }
 
+// ---- combat drawing: raiders, tracers, explosions, ground targets ----
+// Raiders fly the same baked model as the player, recoloured dark
+// grey-green through the same pipeline (they bank and pitch with their AI).
+function drawEnemyPlanes(ctx, cam, combat, time) {
+  for (const e of combat.enemies) {
+    if (!e.alive) continue;
+    drawPlaneModel(ctx, cam, { ...e, throttle: 0.8 }, time, ENEMY_PALETTE);
+    // a small red tag above a raider so the eye finds it at range
+    const tag = project(cam, [e.x, e.y + 7, e.z]);
+    if (tag) {
+      ctx.fillStyle = '#ff5a3c';
+      ctx.beginPath();
+      ctx.moveTo(tag.x, tag.y - 7);
+      ctx.lineTo(tag.x + 6, tag.y);
+      ctx.lineTo(tag.x, tag.y + 7);
+      ctx.lineTo(tag.x - 6, tag.y);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+}
+
+// Tracers: a bright line from the bullet's tail to its head.
+function drawBullets(ctx, cam, combat) {
+  for (const b of combat.bullets) {
+    const head = project(cam, [b.x, b.y, b.z]);
+    const tail = project(cam, [b.x - b.vx * 0.035, b.y - b.vy * 0.035, b.z - b.vz * 0.035]);
+    if (!head || !tail) continue;
+    ctx.save();
+    ctx.strokeStyle = b.enemy ? '#ff5a3c' : '#ffd23e';
+    ctx.lineWidth = b.enemy ? 2 : 3;
+    ctx.shadowColor = ctx.strokeStyle;
+    ctx.shadowBlur = 6;
+    ctx.beginPath();
+    ctx.moveTo(tail.x, tail.y);
+    ctx.lineTo(head.x, head.y);
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+// Explosions: a fireball that grows and fades, plus a rising smoke puff.
+function drawExplosions(ctx, cam, combat) {
+  for (const x of combat.explosions) {
+    const t = x.age / x.life;
+    if (t >= 1) continue;
+    const p = project(cam, [x.x, x.y, x.z]);
+    if (!p) continue;
+    const r = (x.size * (0.5 + t) * cam.focal) / p.z;
+    if (r < 2) continue;
+    const fade = 1 - t;
+    ctx.save();
+    ctx.globalAlpha = 0.75 * fade;
+    ctx.fillStyle = '#ff7a1a';
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 0.9 * fade;
+    ctx.fillStyle = '#ffd23e';
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, r * 0.55, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 0.5 * fade;
+    ctx.fillStyle = '#3c4148';
+    ctx.beginPath();
+    ctx.arc(p.x, p.y - r * 0.9, r * 0.55, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
+// A box in the world: project its 8 corners, draw the faces that look
+// at the camera, sun-shaded. Boats sit on the water, guns on the sand.
+function drawBox(ctx, cam, cx, cy, cz, heading, w, h, d, col) {
+  const c = Math.cos(heading);
+  const s = Math.sin(heading);
+  const corners = [];
+  for (const [lx, ly, lz] of [
+    [-1, -1, -1], [1, -1, -1], [1, -1, 1], [-1, -1, 1],
+    [-1, 1, -1], [1, 1, -1], [1, 1, 1], [-1, 1, 1],
+  ]) {
+    corners.push([
+      cx + (lx * w * 0.5 * c - lz * d * 0.5 * s),
+      cy + ly * h * 0.5,
+      cz + (lx * w * 0.5 * s + lz * d * 0.5 * c),
+    ]);
+  }
+  const faces = [
+    [4, 5, 6, 7], [0, 3, 2, 1], [0, 1, 5, 4],
+    [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7],
+  ];
+  const items = [];
+  for (const f of faces) {
+    const a = corners[f[0]];
+    const b = corners[f[1]];
+    const cc = corners[f[2]];
+    const e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+    const e2 = [cc[0] - a[0], cc[1] - a[1], cc[2] - a[2]];
+    const n = norm3(...cross3(e1, e2));
+    if (n[0] * cam.fwd[0] + n[1] * cam.fwd[1] + n[2] * cam.fwd[2] >= 0) continue;
+    const pts = [];
+    let depth = 0;
+    let ok = true;
+    for (const idx of f) {
+      const p = project(cam, corners[idx]);
+      if (!p) { ok = false; break; }
+      pts.push(p);
+      depth += p.z;
+    }
+    if (!ok) continue;
+    const lit = Math.max(0, dot3(n, SUN));
+    const shade = 0.55 + 0.45 * lit;
+    items.push({ pts, depth: depth / 4, col: [col[0] * shade, col[1] * shade, col[2] * shade] });
+  }
+  items.sort((a, b) => b.depth - a.depth);
+  for (const it of items) {
+    ctx.fillStyle = `rgb(${it.col[0] | 0},${it.col[1] | 0},${it.col[2] | 0})`;
+    ctx.beginPath();
+    ctx.moveTo(it.pts[0].x, it.pts[0].y);
+    for (let i = 1; i < it.pts.length; i++) ctx.lineTo(it.pts[i].x, it.pts[i].y);
+    ctx.closePath();
+    ctx.fill();
+  }
+}
+
+function drawGroundTargets(ctx, cam, combat) {
+  for (const t of combat.targets) {
+    if (!t.alive) continue;
+    const h = (t.heading * Math.PI) / 180;
+    if (t.kind === 'boat') {
+      drawBox(ctx, cam, t.x, t.y + 1.5, t.z, h, 18, 3, 6, [52, 60, 48]);
+      drawBox(ctx, cam, t.x, t.y + 3.6, t.z, h, 7, 1.6, 4, [86, 93, 102]);
+      // mast
+      const m0 = project(cam, [t.x, t.y + 4, t.z]);
+      const m1 = project(cam, [t.x, t.y + 11, t.z]);
+      if (m0 && m1) {
+        ctx.strokeStyle = '#2a2e35';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(m0.x, m0.y);
+        ctx.lineTo(m1.x, m1.y);
+        ctx.stroke();
+      }
+    } else {
+      drawBox(ctx, cam, t.x, t.y + 1, t.z, h, 7, 2, 7, [58, 63, 71]);
+      const b0 = project(cam, [t.x, t.y + 2, t.z]);
+      const b1 = project(cam, [t.x, t.y + 7, t.z]);
+      if (b0 && b1) {
+        ctx.strokeStyle = '#1c2430';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(b0.x, b0.y);
+        ctx.lineTo(b1.x, b1.y);
+        ctx.stroke();
+      }
+    }
+    // red diamond marker above every live target
+    const tag = project(cam, [t.x, t.y + 14, t.z]);
+    if (tag) {
+      ctx.fillStyle = '#ff5a3c';
+      ctx.beginPath();
+      ctx.moveTo(tag.x, tag.y - 7);
+      ctx.lineTo(tag.x + 6, tag.y);
+      ctx.lineTo(tag.x, tag.y + 7);
+      ctx.lineTo(tag.x - 6, tag.y);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+}
+
 // ---- cockpit view: dashboard with live gauges ----
 function drawCockpit(ctx, cam, plane, time) {
   const W = cam.W;
   const H = cam.H;
-  const panelH = 178;
+  const panelH = 196;
   // panel
   const g = ctx.createLinearGradient(0, H - panelH, 0, H);
   g.addColorStop(0, '#23272e');
@@ -514,12 +687,22 @@ function drawCockpit(ctx, cam, plane, time) {
   ctx.fillRect(0, H - panelH, W, 4);
 
   const cy = H - panelH / 2 + 8;
-  // attitude indicator (artificial horizon)
-  drawAttitude(ctx, W * 0.5, cy, 62, plane);
+  // attitude indicator (artificial horizon), enlarged so the pitch
+  // ladder and bank scale read at a glance
+  drawAttitude(ctx, W * 0.5, cy, 78, plane);
   // airspeed dial
   drawDial(ctx, W * 0.5 - 150, cy, 52, plane.speed * 1.94384, 0, 140, 'KT');
   // altimeter dial
   drawDial(ctx, W * 0.5 + 150, cy, 52, plane.y * 3.28084, 0, 3000, 'FT');
+  // VSI + radar altitude under the dials: the DOM #hud-left is hidden
+  // in cockpit view, so these live on the panel as well
+  const vsFpm = Math.round(plane.verticalSpeed * 196.85);
+  const aglFt = Math.round((plane.y - terrainHeight(plane.x, plane.z)) * 3.28084);
+  ctx.fillStyle = '#dfe6ec';
+  ctx.font = 'bold 15px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('VSI ' + (vsFpm >= 0 ? '+' : '') + vsFpm.toLocaleString('en-US') + ' FPM', W * 0.5 - 150, cy + 52 + 18);
+  ctx.fillText('AGL ' + aglFt.toLocaleString('en-US') + ' FT', W * 0.5 + 150, cy + 52 + 18);
   // (fuel, throttle and hull live on the DOM HUD at the right; the panel
   // does not repeat them)
   // heading tape
@@ -548,8 +731,57 @@ function drawAttitude(ctx, x, y, r, plane) {
   ctx.fillRect(-r * 2, -r * 2 + dy, r * 4, r * 2);
   ctx.fillStyle = '#8a6b46';
   ctx.fillRect(-r * 2, dy, r * 4, r * 2);
+  // pitch ladder: lines for directions +/-10 deg and +/-20 deg from the
+  // horizon. A direction at elevation e shows at tan(pitch - e) * r * 1.6,
+  // the same scale as the horizon line itself; lines below the horizon
+  // are dashed, like a real ladder.
+  ctx.strokeStyle = '#f2f2e8';
+  ctx.lineWidth = 2;
+  ctx.font = `bold ${Math.max(9, Math.round(r * 0.16))}px system-ui, sans-serif`;
+  ctx.textAlign = 'left';
+  for (const deg of [10, 20, -10, -20]) {
+    const off = Math.tan(plane.pitch - (deg * Math.PI) / 180) * r * 1.6;
+    if (Math.abs(off) > r * 0.92) continue;
+    ctx.save();
+    if (deg < 0) ctx.setLineDash([6, 5]);
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.55, off);
+    ctx.lineTo(-r * 0.18, off);
+    ctx.moveTo(r * 0.18, off);
+    ctx.lineTo(r * 0.55, off);
+    ctx.stroke();
+    ctx.restore();
+    ctx.fillStyle = '#f2f2e8';
+    ctx.fillText(String(Math.abs(deg)), r * 0.58, off + 4);
+  }
   ctx.fillStyle = '#f2f2e8';
   ctx.fillRect(-r * 2, dy - 2, r * 4, 4);
+  ctx.restore();
+  // bank scale: fixed ticks around the rim (longer at 0 / 30 / 60 deg)
+  // and an amber pointer that rides with the roll, so the bank reads
+  // even when the horizon itself is out of frame
+  ctx.strokeStyle = '#dfe6ec';
+  ctx.lineWidth = 2;
+  for (const b of [-60, -45, -30, -20, -10, 0, 10, 20, 30, 45, 60]) {
+    const a = (b * Math.PI) / 180;
+    const long = b % 30 === 0;
+    const r0 = r + 1;
+    const r1 = r + (long ? 9 : 5);
+    ctx.beginPath();
+    ctx.moveTo(x + r0 * Math.sin(a), y - r0 * Math.cos(a));
+    ctx.lineTo(x + r1 * Math.sin(a), y - r1 * Math.cos(a));
+    ctx.stroke();
+  }
+  ctx.save();
+  ctx.translate(x + (r + 5) * Math.sin(plane.roll), y - (r + 5) * Math.cos(plane.roll));
+  ctx.rotate(plane.roll);
+  ctx.fillStyle = '#ffb400';
+  ctx.beginPath();
+  ctx.moveTo(0, -7);
+  ctx.lineTo(5, 4);
+  ctx.lineTo(-5, 4);
+  ctx.closePath();
+  ctx.fill();
   ctx.restore();
   ctx.strokeStyle = '#dfe6ec';
   ctx.lineWidth = 3;
@@ -565,6 +797,74 @@ function drawAttitude(ctx, x, y, r, plane) {
   ctx.moveTo(x + 12, y);
   ctx.lineTo(x + r + 6, y);
   ctx.stroke();
+}
+
+// Velocity vector (flight-path marker): where the aircraft is actually
+// going, not where the nose points. The gap between this marker and the
+// nose is the angle of attack. Cyan circle with wings, drawn on the
+// main canvas so it reads in chase view.
+function drawVelocityVector(ctx, cam, plane) {
+  const horiz = Math.max(plane.speed * Math.cos(plane.pitch), 0.1);
+  const fpa = Math.atan2(plane.verticalSpeed, horiz);
+  const v = [
+    Math.sin(plane.heading) * Math.cos(fpa),
+    Math.sin(fpa),
+    -Math.cos(plane.heading) * Math.cos(fpa),
+  ];
+  const p = project(cam, [plane.x + v[0] * 120, plane.y + v[1] * 120, plane.z + v[2] * 120]);
+  if (!p || p.x < 12 || p.x > cam.W - 12 || p.y < 12 || p.y > cam.H - 12) return;
+  ctx.save();
+  ctx.strokeStyle = '#35e0c8';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.arc(p.x, p.y, 9, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(p.x - 20, p.y);
+  ctx.lineTo(p.x - 11, p.y);
+  ctx.moveTo(p.x + 11, p.y);
+  ctx.lineTo(p.x + 20, p.y);
+  ctx.moveTo(p.x, p.y + 9);
+  ctx.lineTo(p.x, p.y + 16);
+  ctx.stroke();
+  ctx.restore();
+}
+
+// Lock-on: a box around the nearest raider ahead of the nose, green
+// outside gun range and red with LOCK inside it (COMBAT.enemyFireRange),
+// with the distance in metres underneath. The diamond tag alone did not
+// say how far a raider was or whether the guns could reach it.
+function drawLockOn(ctx, cam, plane, combat) {
+  if (!combat || !combat.enemies) return;
+  const fx = Math.sin(plane.heading);
+  const fz = -Math.cos(plane.heading);
+  let best = null;
+  let bestD = Infinity;
+  for (const e of combat.enemies) {
+    if (!e.alive) continue;
+    const dx = e.x - plane.x;
+    const dy = e.y - plane.y;
+    const dz = e.z - plane.z;
+    if (dx * fx + dz * fz <= 0) continue; // behind us
+    const d = Math.hypot(dx, dy, dz);
+    if (d < bestD) { bestD = d; best = e; }
+  }
+  if (!best) return;
+  const p = project(cam, [best.x, best.y, best.z]);
+  if (!p) return;
+  const inRange = bestD <= COMBAT.enemyFireRange;
+  const half = clamp(4200 / bestD, 14, 42);
+  const col = inRange ? '#ff5a3c' : '#37c978';
+  ctx.save();
+  ctx.strokeStyle = col;
+  ctx.lineWidth = 2.5;
+  ctx.strokeRect(p.x - half, p.y - half, half * 2, half * 2);
+  ctx.font = 'bold 13px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = col;
+  ctx.fillText(Math.round(bestD) + ' m', p.x, p.y + half + 16);
+  if (inRange) ctx.fillText('LOCK', p.x, p.y - half - 8);
+  ctx.restore();
 }
 
 function drawDial(ctx, x, y, r, value, min, max, label) {
@@ -609,17 +909,24 @@ export function renderScene(ctx, W, H, state) {
   const cam = makeCamera(plane, view, W, H);
   drawSky(ctx, cam, time);
   drawTerrain(ctx, cam);
-  if (mission) {
-    if (mission.id === 'rings') {
-      drawRings(ctx, cam, mission.rings, mission.nextRing);
-    }
-    if (mission.id === 'cargo' && !mission.dropped) {
-      drawDropZone(ctx, cam, mission.dropZone);
-    }
+  const combat = mission && mission.combat;
+  if (combat) {
+    // world-space combat layers read in both views: targets and raiders
+    // sit in the world, tracers and fireballs fly through it
+    drawGroundTargets(ctx, cam, combat);
+    drawEnemyPlanes(ctx, cam, combat, time);
+    drawExplosions(ctx, cam, combat);
+    drawBullets(ctx, cam, combat);
   }
   drawShadow(ctx, cam, plane);
   if (view === 'chase') {
     drawPlaneModel(ctx, cam, plane, time);
+    // sim-HUD in chase view: the attitude indicator bottom-centre (it
+    // sits below the plane, clear of the help line), the velocity vector
+    // and the lock-on box for the nearest raider ahead
+    drawAttitude(ctx, W / 2, H - 95, 55, plane);
+    drawVelocityVector(ctx, cam, plane);
+    if (combat) drawLockOn(ctx, cam, plane, combat);
   } else {
     drawCockpit(ctx, cam, plane, time);
   }
