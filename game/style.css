@@ -1,5 +1,6 @@
-/* MERPATI AIR — Island Hopper. Warm paper UI over a tropical sky:
-   dark ink panels, terracotta + teal accents, big readable numbers. */
+/* MERPATI AIR — Pertempuran Kepulauan. Warm paper UI over a tropical sky:
+   dark ink panels, terracotta + teal accents, big readable numbers.
+   The MERIAM gauge shows cannon heat: amber while firing, red on overheat. */
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
 
@@ -47,6 +48,8 @@ body.in-menu #hud { display: none; }
 .gauge .bar .fill.fuel.low { background: #ff5a3c; }
 .gauge .bar .fill.dmg { background: #37c978; width: 0%; }
 .gauge .bar .fill.dmg.bad { background: #ff5a3c; }
+.gauge .bar .fill.heat { background: #ff9f1c; width: 0%; }
+.gauge .bar .fill.heat.hot { background: #ff5a3c; }
 .gauge .bar-val { font-size: 12px; color: #dfe6ec; margin-top: 3px; font-variant-numeric: tabular-nums; }
 
 #hud-minimap {
@@ -60,6 +63,14 @@ body.in-menu #hud { display: none; }
   color: #ff5a3c; background: rgba(12, 18, 26, 0.8);
   border: 1px solid #ff5a3c; border-radius: 8px; padding: 6px 14px; margin-top: 6px;
 }
+/* AoA readout: a small persistent chip above the stall warning, so the
+   number sits next to the warning it belongs to */
+.aoa {
+  display: inline-block; font-size: 12px; font-weight: 700; color: #dfe6ec;
+  background: rgba(12, 18, 26, 0.8); border: 1px solid rgba(242, 242, 232, 0.25);
+  border-radius: 8px; padding: 5px 10px; margin-top: 6px; font-variant-numeric: tabular-nums;
+}
+.aoa.hot { color: #ff5a3c; border-color: #ff5a3c; }
 .warn.show { display: inline-block; animation: blink 0.7s steps(2) infinite; }
 @keyframes blink { 50% { opacity: 0.35; } }
 
