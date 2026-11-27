@@ -73,10 +73,12 @@ export function stepPlane(plane, input, dt) {
   plane.speed += clamp(targetSpeed - plane.speed, -accel * dt, accel * dt);
   plane.speed = Math.max(0, plane.speed - CONFIG.drag * plane.speed * dt * 0.15);
 
-  // --- turn: bank turns the nose, faster when slow is sloppy ---
+  // --- turn: bank turns the nose. Positive roll banks RIGHT (right
+  // wing down) and turns the nose right, so the heading increases:
+  // yawRate carries the same sign as the roll.
   const turnAuthority = clamp(plane.speed / CONFIG.cruiseSpeed, 0.25, 1);
   if (!plane.onGround && plane.speed > 2) {
-    const yawRate = -Math.tan(plane.roll) * (CONFIG.gravity / Math.max(plane.speed, 12)) * CONFIG.turnFactor * turnAuthority;
+    const yawRate = Math.tan(plane.roll) * (CONFIG.gravity / Math.max(plane.speed, 12)) * CONFIG.turnFactor * turnAuthority;
     plane.heading += yawRate * dt;
   }
 
