@@ -19,7 +19,9 @@ export const CONFIG = {
   turnFactor: 0.9, // how much bank turns the nose
   autoLevel: 0.9, // rad/s roll back to level, hands off
   fuelCapacity: 100,
-  fuelBurn: 0.32, // %/s at full throttle
+  fuelBurn: 0.22, // %/s at full throttle — a full tank lasts ~370 s flat
+  // out, covering a 360 s mission with a small margin; fuel stays a
+  // decision (ease off or run dry), not a trap
   fuelBurnIdle: 0.05, // %/s at idle
   damageMax: 100,
   hardLandingVs: 4.5, // vertical speed (m/s) that hurts on touchdown
@@ -78,35 +80,95 @@ export const PICKUP_POINT = { x: 1850, y: 6, z: -820 };
 
 export const MISSIONS = [
   {
-    id: 'rings',
+    id: 'dogfight',
     num: 1,
-    name: 'CINCIN KARANG',
-    title: 'Ring Run',
-    goal: 'Fly through all 6 rings in order before the clock runs out.',
-    brief: 'Six rings over the islands. Keep your speed up, bank smooth, and do not clip the volcano.',
-    timeLimit: 180,
-    par: 95,
+    name: 'PERTEMPURAN UDARA',
+    title: 'Dogfight',
+    goal: 'Shoot down all 5 raiders over the islands before the clock runs out.',
+    brief: 'Five raiders are coming in over the islands. Guns hot, watch the cannon heat — an overheated gun will not fire.',
+    timeLimit: 360,
+    par: 1500,
   },
   {
-    id: 'cargo',
+    id: 'strafe',
     num: 2,
-    name: 'ANTAR KARGO',
-    title: 'Cargo Drop',
-    goal: 'Drop the medicine crate inside the beach circle, then land back at Merpati Field.',
-    brief: 'One crate, one beach. Drop below 120 m over the yellow circle, then bring her home to the runway.',
-    timeLimit: 300,
-    par: 150,
+    name: 'SERGAP DARAT',
+    title: 'Strafing Run',
+    goal: 'Destroy all 5 ground targets on Pulau Karang, then land back at Merpati Field.',
+    brief: 'Raider boats and shore guns are dug in on Pulau Karang. Strafe them low and fast, then bring her home to the runway.',
+    timeLimit: 360,
+    par: 1500,
   },
   {
-    id: 'rescue',
+    id: 'intercept',
     num: 3,
-    name: 'JEMPUT NELAYAN',
-    title: 'Rescue Run',
-    goal: 'Land on Karang Strip, pick up the stranded fisherman, and land back home.',
-    brief: 'A fisherman waits at the end of Karang Strip. Land soft, wait for him to climb in, then fly home.',
-    timeLimit: 300,
-    par: 170,
+    name: 'CEGAT GELOMBANG',
+    title: 'Intercept',
+    goal: 'Stop the 4-raider wave before it reaches Merpati Field, then land.',
+    brief: 'A wave of four raiders is inbound for Merpati Field from the east sea. Every raider that gets through damages the base — lose the base and the mission is lost.',
+    timeLimit: 360,
+    par: 1600,
   },
+];
+
+// ---- combat: guns, enemies, ground targets (war version) ----
+// All speeds in m/s, all distances in metres. The raiders are a fictional
+// force — no real country, no real military markings, no borrowed names.
+export const COMBAT = {
+  bulletSpeed: 200, // added to the firing plane's own speed
+  bulletLife: 2.0, // seconds a tracer lives
+  fireInterval: 0.12, // seconds between shots while Space is held
+  heatPerShot: 6, // cannon heat per shot, 0..100
+  heatCool: 26, // heat shed per second
+  overheatLock: 2.0, // seconds the guns stay silent after overheating
+  enemyHitRadius: 9, // metres from a bullet to score a hit on a raider
+  enemyHp: 2, // hits to bring a raider down
+  enemySpeed: 38, // raider cruise speed
+  enemyTurn: 0.30, // rad/s, how fast a raider can turn onto the player
+  // (the player turns ~0.28 rad/s at 40 m/s, so the raiders stay
+  // lively but a pilot can hold a firing solution on their tail)
+  enemyFireRange: 380, // raiders open fire inside this range
+  enemyFireInterval: 2.5, // seconds between raider shots
+  enemyBulletSpeed: 120,
+  enemyDamage: 3, // hull damage per raider hit on the player
+  targetHitRadius: 14, // metres from a bullet to hit a ground target
+  targetHp: 2, // hits to destroy a boat or a shore gun
+  baseRadius: 260, // a raider inside this of Merpati Field hits the base
+  baseDamage: 15, // base damage per raider that gets through
+  baseHp: 100,
+  killScore: 250,
+  targetScore: 200,
+};
+
+// Ground targets for the strafing run: three raider boats off the beach of
+// Pulau Karang and two shore guns dug in on the sand.
+export const GROUND_TARGETS = [
+  { id: 'boat1', kind: 'boat', x: 2050, z: -640, heading: 160 },
+  { id: 'boat2', kind: 'boat', x: 2180, z: -720, heading: 200 },
+  { id: 'boat3', kind: 'boat', x: 1930, z: -560, heading: 120 },
+  { id: 'gun1', kind: 'gun', x: 2000, z: -700, heading: 90 },
+  { id: 'gun2', kind: 'gun', x: 2110, z: -790, heading: 270 },
+];
+
+// Raider spawn points: waves approach from the sea, at combat altitude.
+export const RAIDER_SPAWNS = [
+  { x: -1400, y: 190, z: -1600, heading: 135 },
+  { x: 1800, y: 210, z: 1400, heading: 315 },
+  { x: -1900, y: 170, z: 900, heading: 45 },
+  { x: 1200, y: 230, z: -1900, heading: 160 },
+  { x: -600, y: 200, z: 1900, heading: 350 },
+  { x: 2000, y: 180, z: 300, heading: 260 },
+];
+
+// Intercept wave: raiders start far out (~2700–3100 m from Merpati Field)
+// and come in as ONE wave from the east sea, spread laterally — the
+// player scrambles, meets the wave head-on, and kills them in one furball
+// instead of ping-ponging across the map.
+export const INTERCEPT_SPAWNS = [
+  { x: 3200, y: 200, z: -800, heading: 250 },
+  { x: 3400, y: 210, z: 200, heading: 260 },
+  { x: 3000, y: 180, z: 900, heading: 280 },
+  { x: 3600, y: 220, z: -200, heading: 255 },
 ];
 
 export const PALETTE = {
