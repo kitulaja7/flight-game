@@ -17,7 +17,7 @@ const game = {
   state: 'menu', // menu | playing | paused | over
   view: 'chase', // chase | cockpit
   plane: createPlane(),
-  mission: createMission('rings'),
+  mission: createMission('dogfight'),
   input: createInput(),
   time: 0,
   progressText: '',
@@ -33,14 +33,9 @@ function resize() {
 window.addEventListener('resize', resize);
 resize();
 
-// The Space key drops the cargo crate: an edge-triggered flag the mission
-// reads once per press.
-let dropPressed = false;
-game.plane.consumeDrop = function consumeDrop() {
-  const v = dropPressed;
-  dropPressed = false;
-  return v;
-};
+// Space is the trigger: held down, the guns fire until they overheat.
+// The combat update reads input.action directly, so there is no
+// edge-triggered flag to carry here.
 
 attachInput(game.input, canvas, {
   onCamera: () => {
@@ -80,7 +75,6 @@ function startMission(id, opts) {
   game.view = 'chase';
   game.state = 'playing';
   game.time = 0;
-  dropPressed = false;
   clearInput(game.input);
   document.body.classList.remove('in-menu');
   document.getElementById('menu-overlay').classList.remove('show');
@@ -128,8 +122,8 @@ document.getElementById('btn-menu-pause').addEventListener('click', showMenu);
 document.getElementById('btn-retry').addEventListener('click', () => startMission(game.mission.id));
 document.getElementById('btn-menu-end').addEventListener('click', showMenu);
 document.getElementById('btn-free').addEventListener('click', () => {
-  startMission('rings');
-  showBanner('FREE FLIGHT', 'No clock, no rings — just fly the islands. M to return to the menu.', 4);
+  startMission('dogfight');
+  showBanner('FREE FLIGHT', 'No clock — hunt the raiders at your own pace. M to return to the menu.', 4);
 });
 
 // ---- the loop ----
@@ -138,12 +132,14 @@ function frame(ts) {
   game.lastTs = ts;
   game.time += dt;
 
-  if (game.state === 'playing') {
-    // Space = drop the crate (mission 2)
-    if (game.input.consumeAction()) dropPressed = true;
-
+  // In shot mode (?shot=...) the scene is frozen exactly as applyShot
+  // placed it: tracers live 1.4 s and fireballs 1.1 s, so a running sim
+  // would have nothing left to show by the time the screenshot is taken.
+  // The prop still spins and the clouds still drift with game.time.
+  if (game.state === 'playing' && !game.shotMode) {
+    // Space held = guns firing; the combat update reads it directly
     stepPlane(game.plane, game.input, dt);
-    updateMission(game.mission, game.plane, dt);
+    updateMission(game.mission, game.plane, game.input, dt);
 
     // plane events -> banners
     for (const ev of game.plane.events) {
@@ -155,10 +151,14 @@ function frame(ts) {
       if (ev.type === 'crashed') showBanner('CRASHED', ev.cause + '.', 3);
     }
     for (const ev of game.mission.events) {
-      if (ev.type === 'ring') showBanner('RING ' + ev.n + ' / ' + ev.total, '+150 points', 1.6);
-      if (ev.type === 'dropped') showBanner('CRATE AWAY', ev.error + ' m off the mark — +' + ev.points + ' points', 2.5);
-      if (ev.type === 'dropMiss') showBanner('DROP MISSED', ev.over ? 'Too high — get below 120 m.' : 'Not over the circle yet.', 2);
-      if (ev.type === 'pickedUp') showBanner('PASSENGER ABOARD', 'Now fly him home to Merpati Field.', 3);
+      if (ev.type === 'kill') showBanner('RAIDER DOWN', 'Kill ' + ev.kills + ' — +250 points', 1.8);
+      if (ev.type === 'hit') showBanner('HIT', 'Rounds on target.', 0.9);
+      if (ev.type === 'targetDown') showBanner('TARGET DESTROYED', ev.targetsDown + ' down — +200 points', 2.2);
+      if (ev.type === 'targetHit') showBanner('HIT', 'Rounds on the target.', 0.9);
+      if (ev.type === 'overheat') showBanner('GUNS OVERHEATED', 'Ease off the trigger — let them cool.', 2.2);
+      if (ev.type === 'playerHit') showBanner('TAKING FIRE', 'Hull ' + Math.round(game.plane.damage) + '% — break away!', 1.6);
+      if (ev.type === 'baseHit') showBanner('BASE HIT', 'A raider got through — base ' + ev.baseHp + '%.', 2.5);
+      if (ev.type === 'reinforcement') showBanner('REINFORCEMENTS', 'More raiders inbound.', 2);
       if (ev.type === 'pickup') {
         // progress is shown on the objective line; no banner spam
       }
@@ -167,6 +167,9 @@ function frame(ts) {
     if (game.mission.state !== 'flying') {
       showEnd(game.mission.state === 'won');
     }
+  }
+  // the objective line reads live even in a frozen shot scene
+  if (game.state === 'playing') {
     game.progressText = missionProgress(game.mission);
   }
 
@@ -211,7 +214,7 @@ const shot = params.get('shot');
 if (shot) {
   game.shotMode = shot;
   // start the mission first so the world exists, then place the plane
-  startMission('rings', { quiet: true });
+  startMission('dogfight', { quiet: true });
   applyShot(game, shot);
   document.getElementById('menu-overlay').classList.remove('show');
 } else {
