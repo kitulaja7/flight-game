@@ -1,0 +1,8 @@
+// MERPATI AIR — Island Hopper. Screenshot plan: four renders of the
+// game's own code, taken at 1280x720 in a desktop browser.
+[
+  { "name": "1-cover.jpg", "query": "?shot=cover&seed=1" },
+  { "name": "2-drop.jpg", "query": "?shot=drop&seed=1" },
+  { "name": "3-landing.jpg", "query": "?shot=landing&seed=1" },
+  { "name": "4-cockpit.jpg", "query": "?shot=cockpit&seed=1" }
+]

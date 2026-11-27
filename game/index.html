@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MERPATI AIR — Island Hopper</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="in-menu">
+<canvas id="game"></canvas>
+
+<!-- ============ HUD ============ -->
+<div id="hud">
+  <div id="hud-top">
+    <div id="hud-mission">MISSION 1 — RING RUN</div>
+    <div id="hud-objective">Fly through all 6 rings in order.</div>
+    <div id="hud-clock-row"><span id="hud-clock">3:00</span><span id="hud-score">SCORE 0</span></div>
+  </div>
+  <canvas id="hud-compass" width="360" height="40"></canvas>
+  <div id="hud-left">
+    <div class="gauge"><label>ALTITUDE</label><div class="big"><span id="hud-alt">0</span><span class="unit">FT</span></div></div>
+    <div class="gauge"><label>AIRSPEED</label><div class="big"><span id="hud-spd">0</span><span class="unit">KT</span></div></div>
+    <div class="gauge"><label>HEADING</label><div class="big"><span id="hud-hdg">090°</span></div></div>
+    <div class="gauge"><label>THROTTLE</label><div class="bar"><div id="hud-thr-fill" class="fill thr"></div></div><div class="bar-val" id="hud-thr">0%</div></div>
+  </div>
+  <div id="hud-right">
+    <canvas id="hud-minimap" width="180" height="180"></canvas>
+    <div class="gauge"><label>FUEL</label><div class="bar"><div id="hud-fuel-fill" class="fill fuel"></div></div><div class="bar-val" id="hud-fuel-text">100%</div></div>
+    <div class="gauge"><label>HULL</label><div class="bar"><div id="hud-dmg-fill" class="fill dmg"></div></div><div class="bar-val" id="hud-dmg-text">0%</div></div>
+  </div>
+  <div id="hud-warnings">
+    <div id="hud-stall" class="warn">STALL — NOSE DOWN, POWER UP</div>
+    <div id="hud-fuelwarn" class="warn">LOW FUEL</div>
+  </div>
+  <div id="hud-banner-wrap"><div id="hud-banner"></div><div id="hud-banner-sub"></div></div>
+  <div id="hud-help">Arrows steer · W/S throttle · Space action · C camera · P pause · R restart · M menu</div>
+</div>
+
+<!-- ============ MENU ============ -->
+<div id="menu-overlay" class="overlay show">
+  <div class="panel">
+    <div class="kicker">A BUSH PLANE IN THE TROPICS</div>
+    <h1>MERPATI AIR</h1>
+    <div class="subtitle">Island Hopper — three sorties, one floatplane, no second chances on a short strip.</div>
+    <div class="missions">
+      <button class="mission-card" data-mission="rings">
+        <div class="m-num">MISSION 1</div>
+        <div class="m-name">CINCIN KARANG</div>
+        <div class="m-desc">Ring Run — fly all 6 rings in order before the clock runs out. 180 seconds.</div>
+      </button>
+      <button class="mission-card" data-mission="cargo">
+        <div class="m-num">MISSION 2</div>
+        <div class="m-name">ANTAR KARGO</div>
+        <div class="m-desc">Cargo Drop — drop the medicine crate on the beach circle, then land home. 300 seconds.</div>
+      </button>
+      <button class="mission-card" data-mission="rescue">
+        <div class="m-num">MISSION 3</div>
+        <div class="m-name">JEMPUT NELAYAN</div>
+        <div class="m-desc">Rescue Run — land on Karang Strip, pick up the fisherman, fly him home. 300 seconds.</div>
+      </button>
+    </div>
+    <button id="btn-free" class="ghost-btn">Free flight — just fly the islands</button>
+    <div class="controls">
+      <span><b>↑ ↓</b> pitch</span><span><b>← →</b> bank &amp; turn</span><span><b>W / S</b> throttle</span>
+      <span><b>Space</b> drop / action</span><span><b>C</b> camera</span><span><b>P</b> pause</span>
+      <span><b>R</b> restart</span><span><b>Mouse</b> hold &amp; drag to steer</span>
+    </div>
+    <div class="fine">Fuel burns with throttle. Land soft on a strip, or ditch on the floats. Hard landings damage the hull — at 100% she is done.</div>
+    <div class="fine">Aircraft model: "Floatplane" by vinish.dev, CC BY 4.0 (recoloured).</div>
+  </div>
+</div>
+
+<!-- ============ PAUSE ============ -->
+<div id="pause-overlay" class="overlay">
+  <div class="panel small">
+    <h2>PAUSED</h2>
+    <div class="subtitle">The islands will wait. The fuel will not.</div>
+    <button id="btn-resume" class="primary-btn">Resume</button>
+    <button id="btn-restart-pause" class="ghost-btn">Restart mission</button>
+    <button id="btn-menu-pause" class="ghost-btn">Mission menu</button>
+  </div>
+</div>
+
+<!-- ============ END ============ -->
+<div id="end-overlay" class="overlay">
+  <div class="panel small">
+    <h2 id="end-title">MISSION COMPLETE</h2>
+    <div id="end-reason" class="subtitle"></div>
+    <div id="end-score" class="end-score">SCORE 0</div>
+    <div id="end-par" class="fine"></div>
+    <button id="btn-retry" class="primary-btn">Fly it again (R)</button>
+    <button id="btn-menu-end" class="ghost-btn">Mission menu (M)</button>
+  </div>
+</div>
+
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
