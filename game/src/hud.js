@@ -2,7 +2,7 @@
 // damage), a compass tape, a minimap and the message banner. The 3D canvas
 // draws the world; this file draws everything the pilot reads.
 
-import { CONFIG, msToKnots, mToFeet, formatClock, clamp } from './config.js';
+import { CONFIG, msToKnots, mToFeet, formatClock, clamp, radToDeg } from './config.js';
 import { terrainHeight } from './world.js';
 
 let els = null;
@@ -16,14 +16,22 @@ export function initHUD(doc) {
     clock: doc.getElementById('hud-clock'),
     score: doc.getElementById('hud-score'),
     alt: doc.getElementById('hud-alt'),
+    vsi: doc.getElementById('hud-vsi'),
+    agl: doc.getElementById('hud-agl'),
     spd: doc.getElementById('hud-spd'),
     hdg: doc.getElementById('hud-hdg'),
     thr: doc.getElementById('hud-thr'),
+    gForce: doc.getElementById('hud-g'),
+    rpm: doc.getElementById('hud-rpm'),
+    aoa: doc.getElementById('hud-aoa'),
     thrFill: doc.getElementById('hud-thr-fill'),
     fuelFill: doc.getElementById('hud-fuel-fill'),
     fuelText: doc.getElementById('hud-fuel-text'),
     dmgFill: doc.getElementById('hud-dmg-fill'),
     dmgText: doc.getElementById('hud-dmg-text'),
+    heatFill: doc.getElementById('hud-heat-fill'),
+    heatText: doc.getElementById('hud-heat-text'),
+    overheat: doc.getElementById('hud-overheat'),
     banner: doc.getElementById('hud-banner'),
     bannerSub: doc.getElementById('hud-banner-sub'),
     compass: doc.getElementById('hud-compass'),
@@ -52,17 +60,49 @@ export function updateHUD(state, dt) {
   els.clock.classList.toggle('urgent', mission.timeLeft < 30);
   els.score.textContent = 'SCORE ' + mission.score;
   els.alt.textContent = mToFeet(plane.y).toLocaleString('en-US');
+  // vertical speed, signed, in feet per minute (1 m/s = 196.85 ft/min)
+  const vsFpm = Math.round(plane.verticalSpeed * 196.85);
+  if (els.vsi) els.vsi.textContent = (vsFpm >= 0 ? '+' : '') + vsFpm.toLocaleString('en-US');
+  // radar altitude: height above the terrain below, not above sea level
+  const aglFt = Math.round((plane.y - terrainHeight(plane.x, plane.z)) * 3.28084);
+  if (els.agl) els.agl.textContent = aglFt.toLocaleString('en-US');
   els.spd.textContent = msToKnots(plane.speed);
   const hdg = Math.round((((plane.heading * 180) / Math.PI) % 360 + 360) % 360);
   els.hdg.textContent = String(hdg).padStart(3, '0') + '°';
   els.thr.textContent = Math.round(plane.throttle * 100) + '%';
   els.thrFill.style.width = plane.throttle * 100 + '%';
+  // G-force: the load factor of a coordinated turn, 1/cos(bank) — an
+  // arcade readout, it follows the bank and nothing else
+  if (els.gForce) els.gForce.textContent = (1 / Math.max(Math.cos(plane.roll), 0.45)).toFixed(1);
+  // RPM: a throttle-derived engine readout (cosmetic — this floatplane
+  // has no engine simulation behind it, and the gauge does not pretend
+  // otherwise); throttle % already carries the same information
+  if (els.rpm) els.rpm.textContent = 'RPM ' + Math.round(600 + 1900 * plane.throttle).toLocaleString('en-US');
+  // angle of attack: pitch minus the flight-path angle, in degrees.
+  // The stall warning already exists; the number says how close it is.
+  if (els.aoa) {
+    const horiz = Math.max(plane.speed * Math.cos(plane.pitch), 0.1);
+    const fpa = Math.atan2(plane.verticalSpeed, horiz);
+    const aoaDeg = radToDeg(plane.pitch - fpa);
+    els.aoa.textContent = 'AoA ' + aoaDeg.toFixed(0) + '°';
+    els.aoa.classList.toggle('hot', aoaDeg > 12);
+  }
   els.fuelFill.style.width = plane.fuel + '%';
   els.fuelText.textContent = Math.round(plane.fuel) + '%';
   els.fuelFill.classList.toggle('low', plane.fuel < 25);
   els.dmgFill.style.width = plane.damage + '%';
   els.dmgText.textContent = Math.round(plane.damage) + '%';
   els.dmgFill.classList.toggle('bad', plane.damage > 50);
+
+  // cannon heat: the guns lock out while overheated
+  const combat = mission.combat;
+  if (combat && els.heatFill) {
+    els.heatFill.style.width = combat.heat + '%';
+    els.heatText.textContent =
+      combat.overheatTimer > 0 ? 'OVERHEAT!' : Math.round(combat.heat) + '%';
+    els.heatFill.classList.toggle('hot', combat.overheatTimer > 0 || combat.heat > 80);
+    els.overheat.classList.toggle('show', combat.overheatTimer > 0);
+  }
 
   // stall + fuel warnings
   const stalled = !plane.onGround && plane.speed < CONFIG.stallSpeed;
@@ -157,27 +197,28 @@ function drawMinimap(canvas, state) {
     ctx.lineTo(toX(x1), toY(z1));
     ctx.stroke();
   }
-  // rings / drop zone / pickup
-  if (mission.id === 'rings') {
-    mission.rings.forEach((r, i) => {
+  // raiders (red), ground targets (orange), the base (white ring)
+  const combat = mission.combat;
+  if (combat) {
+    for (const e of combat.enemies) {
+      if (!e.alive) continue;
+      ctx.fillStyle = '#ff5a3c';
       ctx.beginPath();
-      ctx.arc(toX(r.x), toY(r.z), i < mission.nextRing ? 3 : 5, 0, Math.PI * 2);
-      ctx.fillStyle = i < mission.nextRing ? '#37c978' : i === mission.nextRing ? '#ffb400' : '#e8e8e8';
+      ctx.arc(toX(e.x), toY(e.z), 4, 0, Math.PI * 2);
       ctx.fill();
-    });
-  }
-  if (mission.id === 'cargo' && !mission.dropped) {
-    ctx.strokeStyle = '#ffd23e';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(toX(mission.dropZone.x), toY(mission.dropZone.z), 6, 0, Math.PI * 2);
-    ctx.stroke();
-  }
-  if (mission.id === 'rescue' && !mission.pickedUp) {
-    ctx.fillStyle = '#ff5a3c';
-    ctx.beginPath();
-    ctx.arc(toX(mission.pickupPoint.x), toY(mission.pickupPoint.z), 4, 0, Math.PI * 2);
-    ctx.fill();
+    }
+    for (const t of combat.targets) {
+      if (!t.alive) continue;
+      ctx.fillStyle = '#ff9f1c';
+      ctx.fillRect(toX(t.x) - 3, toY(t.z) - 3, 6, 6);
+    }
+    if (mission.id === 'intercept') {
+      ctx.strokeStyle = '#f2f2e8';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(toX(560), toY(0), 7, 0, Math.PI * 2);
+      ctx.stroke();
+    }
   }
   // plane: a small triangle pointing along the heading
   const px = toX(plane.x);
